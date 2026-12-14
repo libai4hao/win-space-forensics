@@ -1,0 +1,10 @@
+# 报告与本地输出
+report*.md
+!docs/*.md
+*.log
+out/
+tmp/
+
+# PowerShell
+*.pssc
+*.psproj
