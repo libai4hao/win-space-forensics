@@ -55,13 +55,19 @@ Import-Module '$psd1' -Force -ErrorAction Stop
 `$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 `$bin = Join-Path '$($Volume.TrimEnd(':')):\`$Recycle.Bin' `$sid
 if (-not (Test-Path -LiteralPath `$bin)) { return }
-`$items = @(Get-ChildItem -LiteralPath `$bin -Force -ErrorAction SilentlyContinue)
-`$bytes = (`$items | Measure-Object -Property Length -Sum).Sum
-if (-not `$bytes) { `$bytes = 0 }
+# 用 `$I 记录声明大小统计：顶层 Length 会漏掉被删文件夹的内容，阈值判断会失灵
+`$iFiles = @(Get-ChildItem -LiteralPath `$bin -Force -File -ErrorAction SilentlyContinue | Where-Object { `$_.Name -like '`$I*' })
+`$bytes = [int64]0
+foreach (`$f in `$iFiles) {
+    try {
+        `$b = [IO.File]::ReadAllBytes(`$f.FullName)
+        if (`$b.Length -ge 16) { `$bytes += [BitConverter]::ToInt64(`$b, 8) }
+    } catch { }
+}
 `$gb = [math]::Round(`$bytes / 1GB, 2)
 if (`$gb -lt `$ThresholdGB) { return }
 `$r = Clear-RecycleBinFast -Volume '$($Volume.TrimEnd(':'))' -Confirm:`$false
-`$line = '{0}  `$gb GB / {1} 条 -> 清空 {2} MB，用时 {3}s' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), `$items.Count, `$r.MBFreed, `$r.Seconds
+`$line = '{0}  {1} GB / {2} 条 -> 清空 {3} MB，用时 {4}s' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), `$gb, `$iFiles.Count, `$r.MBFreed, `$r.Seconds
 Add-Content -LiteralPath '$logPath' -Value `$line -Encoding UTF8
 "@
 

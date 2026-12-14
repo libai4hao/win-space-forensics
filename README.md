@@ -74,7 +74,7 @@ Install-RecycleGuard -Volume C -ThresholdGB 4 -IntervalMinutes 30
 
 - **只读优先**：除 `Clear-RecycleBinFast`、`Install-RecycleGuard` 外全部只读；这两个都支持 `-WhatIf`。
 - **可回滚**：`Start-DeleteAudit` 用 `auditpol /backup` 备份策略、用 `RemoveAuditRuleSpecific` 精确撤规则，`finally` 里无条件还原，中途失败也不会留下审计残留。
-- **不做启发式猜测**：结论来自规则（`R1-RecycleInflow`、`R2-Exhaustion`、`R4-SingleOwner`、`R5-DeleteAttribution`），报告里写明触发的是哪条规则。
+- **不做启发式猜测**：结论来自规则（`R1-RecycleInflow`、`R2-Exhaustion`、`R3-Hotspot`、`R4-SingleOwner`、`R5-DeleteAttribution`），报告里写明触发的是哪条规则。
 - **路径不硬编码**：所有路径来自参数或环境变量，可直接在别人机器上跑。
 
 ## 目录结构
@@ -107,6 +107,7 @@ powershell -File .\tests\Smoke.Tests.ps1 -SkipAudit      # Windows PowerShell 5.
 
 ## 已知局限
 
+- 回收站体积与条目数按 **当前用户 SID** 的 `$I` 记录统计（声明大小求和）；其他账户的回收站子目录需要提权才能读，不在本工具视野内。提权排查多用户堆积时需手动检查 `$Recycle.Bin` 下其他 SID 目录。
 - `Start-DeleteAudit` 依赖安全日志的 4663 事件，若安全日志被策略关闭或写满，会拿到 0 事件。
 - `Watch-SpaceDrain -IncludeProcessIO` 依赖 `Win32_PerfFormattedData_PerfProc_Process`，部分精简系统上该性能类不可用，取不到时自动跳过。
 - 回收站配额（`BitBucket\Volume\{GUID}\MaxCapacity`）未必被某些应用的删除路径遵守——不要指望调小配额就能兜住，看门狗才是可靠兜底。

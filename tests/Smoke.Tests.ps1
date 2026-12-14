@@ -60,6 +60,49 @@ Assert-That '归属聚合结构完整' {
     ($detail.TopOwners.Count -eq 0) -or ($detail.TopOwners[0].PSObject.Properties.Name -contains 'TotalMB')
 }
 
+Write-Host "`n[`$I 解析与体积统计（合成记录）]"
+# 私有函数不在模块导出里，dot-source 进测试作用域
+. (Join-Path $root 'src\WinSpaceForensics\Private\Helpers.ps1')
+# 合成 v2 $I 记录：[0..7 ver=2][8..15 size][16..23 filetime][24..27 字符缓冲数][28.. UTF-16LE 路径]
+$fakeBin = Join-Path $env:TEMP '__winsf_fakebin'
+New-Item -ItemType Directory -Path $fakeBin -Force | Out-Null
+$fakePath = 'C:\some\deleted\folder\big.tmpdir'
+$fakeBytes = [int64]5368709120   # 5 GB，模拟被删文件夹
+$chars = $fakePath.Length + 1    # 含结尾 null
+$ms = New-Object System.IO.MemoryStream
+$bw = New-Object System.IO.BinaryWriter($ms)
+$bw.Write([int64]2)              # version
+$bw.Write($fakeBytes)            # size @8
+$bw.Write(([DateTime]::UtcNow).ToFileTimeUtc())  # filetime @16
+$bw.Write([int32]$chars)         # path buffer @24
+$bw.Write([Text.Encoding]::Unicode.GetBytes($fakePath))
+$bw.Flush()
+[IO.File]::WriteAllBytes((Join-Path $fakeBin '$I0000001'), $ms.ToArray())
+$bw.Close(); $ms.Close()
+
+$fakeUsage = Get-RecycleBinUsage -BinPath $fakeBin
+Assert-That '合成 $I 记录条目数 = 1' { $fakeUsage.Items -eq 1 }
+Assert-That '合成 $I 体积取偏移 8 声明值' { $fakeUsage.Bytes -eq $fakeBytes }
+$fakeRec = Read-RecycleBinRecord -IPath (Join-Path $fakeBin '$I0000001')
+Assert-That '合成 $I 原始路径解析正确' { $fakeRec.OriginalPath -eq $fakePath }
+
+# v1 记录（Win7/8 布局，路径在偏移 24）
+$ms1 = New-Object System.IO.MemoryStream
+$bw1 = New-Object System.IO.BinaryWriter($ms1)
+$bw1.Write([int32]1)             # version（低 32 位）
+$bw1.Write([int32]0)             # padding
+$bw1.Write([int64]12345)         # size @8
+$bw1.Write(([DateTime]::UtcNow).ToFileTimeUtc())  # filetime @16
+$bw1.Write([Text.Encoding]::Unicode.GetBytes('C:\old-style\path.txt'))
+$bw1.Flush()
+[IO.File]::WriteAllBytes((Join-Path $fakeBin '$I0000002'), $ms1.ToArray())
+$bw1.Close(); $ms1.Close()
+$v1Rec = Read-RecycleBinRecord -IPath (Join-Path $fakeBin '$I0000002')
+Assert-That 'v1 $I 记录路径偏移 24 解析正确' { $v1Rec.OriginalPath -eq 'C:\old-style\path.txt' }
+Assert-That 'v1 $I 记录大小解析正确' { $v1Rec.SizeBytes -eq 12345 }
+
+Remove-Item -LiteralPath $fakeBin -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host "`n[速率采样]"
 $drain = Watch-SpaceDrain -Seconds 10 -Interval 5 -Volume $Volume
 Assert-That '采样点数 >= 2' { $drain.Samples -ge 2 }

@@ -77,11 +77,20 @@
                 EndTime   = $end
             } -MaxEvents $MaxEvents -ErrorAction SilentlyContinue)
 
+        # 按本次挂审计的路径前缀过滤：安全日志里可能有其他 SACL 审计源的 4663，不滤会混入归属
+        $prefixes = @($touched | ForEach-Object { $_.TrimEnd('\') + '\' })
         $rows = foreach ($e in $events) {
             $objName = $null
             $procName = $null
             try { $objName = $e.Properties[6].Value } catch { }
             try { $procName = $e.Properties[11].Value } catch { }
+            if ($prefixes.Count -gt 0) {
+                $match = $false
+                foreach ($pre in $prefixes) {
+                    if ($objName -and ($objName.StartsWith($pre, [StringComparison]::OrdinalIgnoreCase) -or $objName -eq $pre.TrimEnd('\'))) { $match = $true; break }
+                }
+                if (-not $match) { continue }
+            }
             $mask = $null
             try { $mask = $e.Properties[8].Value } catch { }
             [pscustomobject]@{

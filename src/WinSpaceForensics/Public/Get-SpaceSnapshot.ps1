@@ -41,14 +41,13 @@
     foreach ($v in $Volume) {
         $bin = Get-RecycleBinPath -Volume $v
         if (-not (Test-Path -LiteralPath $bin)) { continue }
-        $items = @(Get-ChildItem -LiteralPath $bin -Force -ErrorAction SilentlyContinue)
-        $bytes = ($items | Measure-Object -Property Length -Sum).Sum
-        if (-not $bytes) { $bytes = [int64]0 }
+        # 用 $I 记录声明大小统计：顶层 Length 会漏掉被删文件夹的内容
+        $usage = Get-RecycleBinUsage -BinPath $bin
         $bins += [pscustomobject]@{
             Volume = $v.TrimEnd(':')
             Path   = $bin
-            Items  = $items.Count
-            Bytes  = [int64]$bytes
+            Items  = $usage.Items
+            Bytes  = $usage.Bytes
         }
     }
 

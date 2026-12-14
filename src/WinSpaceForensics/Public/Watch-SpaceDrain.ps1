@@ -10,9 +10,9 @@
     .PARAMETER Interval
         采样间隔秒数。
     .PARAMETER Volume
-        关注的卷。
+        关注的卷（单卷；多卷请分别跑）。
     .PARAMETER IncludeProcessIO
-        同时按进程采 IO 速率 Top 榜（依赖 Win32_PerfFormattedData_PerfProc_Process，取不到时自动跳过）。
+        同时按进程采写入 IO 速率 Top 榜（依赖 Win32_PerfFormattedData_PerfProc_Process，取不到时自动跳过）。
     .EXAMPLE
         Watch-SpaceDrain -Seconds 120 -Volume C -IncludeProcessIO
     #>
@@ -20,25 +20,26 @@
     param(
         [int]$Seconds = 60,
         [int]$Interval = 5,
-        [string[]]$Volume = @('C'),
+        [string]$Volume = 'C',
         [switch]$IncludeProcessIO
     )
 
-    $vol = $Volume[0].TrimEnd(':')
+    $vol = $Volume.TrimEnd(':')
     $series = New-Object System.Collections.ArrayList
     $ioTop = @{}
 
     $deadline = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $deadline) {
+    # 单点算不出速率；$I 扫描在慢盘/5.1 上可能超过整个窗口，采样数 < 2 时无视 deadline 继续采
+    while ((Get-Date) -lt $deadline -or $series.Count -lt 2) {
         $d = Get-PSDrive -Name $vol -ErrorAction SilentlyContinue
         $bin = Get-RecycleBinPath -Volume $vol
         $binItems = 0
         $binBytes = [int64]0
         if (Test-Path -LiteralPath $bin) {
-            $items = @(Get-ChildItem -LiteralPath $bin -Force -ErrorAction SilentlyContinue)
-            $binItems = $items.Count
-            $sum = ($items | Measure-Object -Property Length -Sum).Sum
-            if ($sum) { $binBytes = [int64]$sum }
+            # 用 $I 记录声明大小统计：顶层 Length 会漏掉被删文件夹的内容
+            $usage = Get-RecycleBinUsage -BinPath $bin
+            $binItems = $usage.Items
+            $binBytes = $usage.Bytes
         }
 
         $null = $series.Add([pscustomobject]@{
@@ -50,14 +51,15 @@
 
         if ($IncludeProcessIO) {
             try {
+                # 用 IOWriteBytesPersec：IODataBytesPersec 含读流量，杀软扫描会霸榜误导排查方向
                 Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction Stop |
-                    Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' -and $_.IODataBytesPersec -gt 0 } |
-                    Sort-Object IODataBytesPersec -Descending |
+                    Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' -and $_.IOWriteBytesPersec -gt 0 } |
+                    Sort-Object IOWriteBytesPersec -Descending |
                     Select-Object -First 8 |
                     ForEach-Object {
                         $key = $_.Name
                         if (-not $ioTop.ContainsKey($key)) { $ioTop[$key] = 0 }
-                        if ($_.IODataBytesPersec -gt $ioTop[$key]) { $ioTop[$key] = [int64]$_.IODataBytesPersec }
+                        if ($_.IOWriteBytesPersec -gt $ioTop[$key]) { $ioTop[$key] = [int64]$_.IOWriteBytesPersec }
                     }
             }
             catch {

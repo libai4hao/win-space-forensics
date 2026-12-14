@@ -32,7 +32,6 @@
 
     Write-Section "采集基线"
     $before = Get-SpaceSnapshot -Volume $Volume
-    $binBefore = $before.RecycleBin | Where-Object { $_.Volume -eq $Volume.TrimEnd(':') }
 
     Write-Section "观察 $Seconds 秒"
     $drain = Watch-SpaceDrain -Seconds $Seconds -Interval 5 -Volume $Volume

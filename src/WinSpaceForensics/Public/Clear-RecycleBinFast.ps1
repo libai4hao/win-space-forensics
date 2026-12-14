@@ -89,11 +89,10 @@ function Clear-RecycleBinFast {
         return
     }
 
-    $before = @(Get-ChildItem -LiteralPath $bin -Force -ErrorAction SilentlyContinue)
-    $beforeBytes = ($before | Measure-Object -Property Length -Sum).Sum
-    if (-not $beforeBytes) { $beforeBytes = [int64]0 }
+    # 用 $I 记录声明大小统计：顶层 Length 会漏掉被删文件夹的内容
+    $before = Get-RecycleBinUsage -BinPath $bin
 
-    if (-not $PSCmdlet.ShouldProcess("$bin（$($before.Count) 条 / $(Format-Size $beforeBytes)）", '清空回收站')) {
+    if (-not $PSCmdlet.ShouldProcess("$bin（$($before.Items) 条 / $(Format-Size $before.Bytes)）", '清空回收站')) {
         return
     }
 
@@ -104,17 +103,22 @@ function Clear-RecycleBinFast {
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
     robocopy $empty $bin /MIR /R:0 /W:0 /NFL /NDL /NJH /NJS /NP | Out-Null
+    $rc = $LASTEXITCODE
     $sw.Stop()
 
-    $after = @(Get-ChildItem -LiteralPath $bin -Force -ErrorAction SilentlyContinue)
-    $afterBytes = ($after | Measure-Object -Property Length -Sum).Sum
-    if (-not $afterBytes) { $afterBytes = [int64]0 }
+    $after = Get-RecycleBinUsage -BinPath $bin
+
+    # robocopy 退出码 >= 8 表示有失败（如目标被锁），不能当成功报
+    if ($rc -ge 8) {
+        Write-Warning "robocopy 退出码 $rc，回收站可能未清空干净（剩余 $($after.Items) 条）。"
+    }
 
     return [pscustomobject]@{
         Volume      = $Volume.TrimEnd(':')
-        ItemsBefore = $before.Count
-        ItemsAfter  = $after.Count
-        MBFreed     = [math]::Round(($beforeBytes - $afterBytes) / 1MB, 2)
+        ItemsBefore = $before.Items
+        ItemsAfter  = $after.Items
+        MBFreed     = [math]::Round(($before.Bytes - $after.Bytes) / 1MB, 2)
         Seconds     = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+        RobocopyExitCode = $rc
     }
 }
