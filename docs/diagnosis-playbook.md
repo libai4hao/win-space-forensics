@@ -44,7 +44,7 @@ Compare-SpaceSnapshot -Baseline $a -Current $b
 
 ### 取证环境里的三个坑
 
-- **`Get-Acl -Audit` 在 PowerShell 5.1 不存在**，必须用 `[IO.DirectoryInfo]::new($p).GetAccessControl('Audit')`；否则 SACL 静默不生效，审计抓到 0 事件，看起来像"没有进程在删"，其实是取证没挂上。
+- **SACL 的读写 API 按 PowerShell 版本分叉**：5.1（.NET Framework）用 `DirectoryInfo` 实例方法 `GetAccessControl('Audit')`/`SetAccessControl`；7.x（.NET Core）实例方法**不存在**，必须走 `[IO.FileSystemAclExtensions]::GetAccessControl($di, 'Audit')` 静态扩展（本仓库封装为 `Get-WinsfDirectoryAuditAcl`/`Set-WinsfDirectoryAuditAcl`）。用错版本的话 SACL 静默不生效或直接抛错，审计抓到 0 事件，看起来像"没有进程在删"，其实是取证没挂上。两者都需要 `SeSecurityPrivilege`（提权）。
 - **procmon 可能加载不了驱动**（启用内存完整性/驱动签名策略的机器上常见），表现是 PML 文件 0 字节。
 - **`wpr -start FileIO` 20 秒就能产出 GB 级 ETL**，`tracerpt` 常转不动；不如 SACL 精准。
 

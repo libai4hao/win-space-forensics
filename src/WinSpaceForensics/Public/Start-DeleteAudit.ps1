@@ -42,21 +42,25 @@
         auditpol /backup /file:$auditBackup | Out-Null
 
         # 2) 挂 SACL
+        # SACL 读写 API 因 PowerShell 版本而异：
+        #   5.1 (.NET Framework)：DirectoryInfo 实例方法 GetAccessControl/SetAccessControl
+        #   7.x (.NET Core)：实例方法不存在，必须用 FileSystemAclExtensions 静态扩展
+        # 注意需要 SeSecurityPrivilege，这是提权运行的前置条件之一。
         foreach ($p in $Path) {
             if (-not (Test-Path -LiteralPath $p)) {
                 Write-Warning "跳过不存在的路径：$p"
                 continue
             }
             $di = [IO.DirectoryInfo]::new($p)
-            $acl = $di.GetAccessControl('Audit')
             $rule = [Security.AccessControl.FileSystemAuditRule]::new(
                 'Everyone',
                 'Delete, DeleteSubdirectoriesAndFiles',
                 'ContainerInherit, ObjectInherit',
                 'None',
                 'Success')
+            $acl = Get-WinsfDirectoryAuditAcl -Directory $di
             $acl.AddAuditRule($rule)
-            $di.SetAccessControl($acl)
+            Set-WinsfDirectoryAuditAcl -Directory $di -Acl $acl
             $touched += $p
             $addedRules += [pscustomobject]@{ Path = $p; Rule = $rule }
             Write-Verbose "已挂审计：$p"
@@ -125,9 +129,9 @@
         foreach ($entry in $addedRules) {
             try {
                 $di = [IO.DirectoryInfo]::new($entry.Path)
-                $acl = $di.GetAccessControl('Audit')
+                $acl = Get-WinsfDirectoryAuditAcl -Directory $di
                 $acl.RemoveAuditRuleSpecific($entry.Rule)
-                $di.SetAccessControl($acl)
+                Set-WinsfDirectoryAuditAcl -Directory $di -Acl $acl
                 Write-Verbose "已撤销审计：$($entry.Path)"
             }
             catch {

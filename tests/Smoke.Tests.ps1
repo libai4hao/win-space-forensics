@@ -117,7 +117,14 @@ if (-not $SkipAudit) {
         'x' | Out-File -LiteralPath (Join-Path $probe 'a.txt') -Encoding ascii
         $audit = Start-DeleteAudit -Path $probe -Seconds 15
         Assert-That '取证会回滚 SACL' {
-            $acl = [IO.DirectoryInfo]::new($probe).GetAccessControl('Audit')
+            # 跨版本读回 SACL：5.1 实例方法 / 7.x FileSystemAclExtensions 静态扩展
+            $di = [IO.DirectoryInfo]::new($probe)
+            if ($di | Get-Member -Name GetAccessControl) {
+                $acl = $di.GetAccessControl('Audit')
+            }
+            else {
+                $acl = [IO.FileSystemAclExtensions]::GetAccessControl($di, [Security.AccessControl.AccessControlSections]::Audit)
+            }
             @($acl.GetAuditRules($true, $true, [Security.Principal.NTAccount])).Count -eq 0
         }
         Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue

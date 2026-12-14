@@ -177,6 +177,34 @@ function Get-PathOwner {
     return (($parts[0..($Levels - 1)]) -join '\')
 }
 
+<#
+    SACL（Audit 节）读写的跨版本适配：需要 SeSecurityPrivilege（提权）。
+      PowerShell 5.1 (.NET Framework)：DirectoryInfo 实例方法 GetAccessControl/SetAccessControl；
+      PowerShell 7.x (.NET Core)：实例方法不存在，必须走 FileSystemAclExtensions 静态扩展。
+    用实例方法探测版本差异，调用方无需关心当前跑在哪个版本。
+#>
+function Get-WinsfDirectoryAuditAcl {
+    param([Parameter(Mandatory)][IO.DirectoryInfo]$Directory)
+    if ($Directory | Get-Member -Name GetAccessControl) {
+        return $Directory.GetAccessControl('Audit')
+    }
+    return [IO.FileSystemAclExtensions]::GetAccessControl(
+        $Directory, [Security.AccessControl.AccessControlSections]::Audit)
+}
+
+function Set-WinsfDirectoryAuditAcl {
+    param(
+        [Parameter(Mandatory)][IO.DirectoryInfo]$Directory,
+        [Parameter(Mandatory)]$Acl
+    )
+    if ($Directory | Get-Member -Name SetAccessControl) {
+        $Directory.SetAccessControl($Acl)
+    }
+    else {
+        [IO.FileSystemAclExtensions]::SetAccessControl($Directory, $Acl)
+    }
+}
+
 function Write-Section {
     param([string]$Text)
     Write-Host ''

@@ -108,7 +108,7 @@ powershell -File .\tests\Smoke.Tests.ps1 -SkipAudit      # Windows PowerShell 5.
 ## 已知局限
 
 - 回收站体积与条目数按 **当前用户 SID** 的 `$I` 记录统计（声明大小求和）；其他账户的回收站子目录需要提权才能读，不在本工具视野内。提权排查多用户堆积时需手动检查 `$Recycle.Bin` 下其他 SID 目录。
-- `Start-DeleteAudit` 依赖安全日志的 4663 事件，若安全日志被策略关闭或写满，会拿到 0 事件。
+- `Start-DeleteAudit` 依赖安全日志的 4663 事件，若安全日志被策略关闭或写满，会拿到 0 事件。SACL 读写需要 `SeSecurityPrivilege`（提权即有）；其 API 在 PowerShell 5.1 与 7.x 上不同，模块内已做双版本适配（见 `Helpers.ps1` 的 `Get-WinsfDirectoryAuditAcl`）。
 - `Watch-SpaceDrain -IncludeProcessIO` 依赖 `Win32_PerfFormattedData_PerfProc_Process`，部分精简系统上该性能类不可用，取不到时自动跳过。
 - 回收站配额（`BitBucket\Volume\{GUID}\MaxCapacity`）未必被某些应用的删除路径遵守——不要指望调小配额就能兜住，看门狗才是可靠兜底。
 - procmon 在启用内存完整性的机器上可能加载不了驱动；`wpr -start FileIO` 会产生超大 ETL 且 tracerpt 常转不动。SACL 路线在这些环境里更可靠。
