@@ -1,5 +1,7 @@
 # win-space-forensics
 
+[![Smoke Tests](https://github.com/libai4hao/win-space-forensics/actions/workflows/smoke.yml/badge.svg)](https://github.com/libai4hao/win-space-forensics/actions/workflows/smoke.yml)
+
 Windows 上「磁盘莫名被吃掉」的取证与治理工具包。不猜、不靠经验，用可复现的取证把「谁在吃盘」定位到进程，再给可回滚的处置。
 
 ## 为什么需要它
